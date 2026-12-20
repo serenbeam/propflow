@@ -1,0 +1,19 @@
+/*
+ * Design tokens (A-02 / docs/design-references.md)
+ * Canonical CSS variables used across the UI.
+ */
+:root {
+  --color-navy: #0f172a;
+  --color-navy-light: #1e293b;
+  --color-teal: #14b8a6;
+  --color-teal-dark: #0d9488;
+  --color-gray-50: #f9fafb;
+  --color-gray-100: #f3f4f6;
+  --color-white: #ffffff;
+  --radius-panel: 0.75rem;
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-6: 1.5rem;
+}
