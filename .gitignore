@@ -1,0 +1,29 @@
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+
+# Environment (never commit values)
+.env
+.env.local
+.env.*.local
+server/.env
+server/.env.test
+
+# Logs
+*.log
+npm-debug.log*
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+
+# Supabase local state and temporary files
+supabase/.temp/
+supabase/.branches/
+
+# Local SQL snippets (not project source)
+supabase/snippets/
