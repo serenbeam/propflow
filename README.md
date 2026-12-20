@@ -1,175 +1,257 @@
-# README — PropFlow
+# PropFlow
 
-> **Status dokumen:** RESMI (bagian dari 11 dokumen).
-> **Peran:** Prasyarat, katalog env (tanpa nilai), setup Local Stack, n8n Docker, DeepSeek key, dan perintah dev/test.
-> **Catatan:** Implementasi lokal MVP telah dibuat; status verifikasi terkini ada di §8 dan `docs/project-tracking/TRACKER_ITEM.md`.
+PropFlow is a personal project for managing property marketing campaigns and
+capturing leads from public campaign pages. It provides a small admin workspace
+for campaigns, leads, and follow-up drafts, plus a public landing page per
+campaign with a lead intake form.
 
----
-
-## 1. Tentang
-
-PropFlow — Property Lead Management & AI Marketing Automation System.
-
-- Admin mengelola campaign, generate AI caption, dan memantau leads.
-- Publik melihat campaign page dan mengisi form lead.
-- Scope lengkap: `PRD.md`.
+The project is built as a local-development MVP. Production hosting and
+deployment are not configured.
 
 ---
 
-## 2. Prasyarat
+## Overview
 
-| Alat | Versi terverifikasi | Catatan |
-| --- | --- | --- |
-| Node.js | `v22.22.3` | |
-| npm | `10.9.8` | |
-| Docker | `29.9.2` | Untuk n8n |
-| Supabase CLI | **belum terpasang** | Install = izin terpisah |
+PropFlow covers two main flows:
+
+- **Admin workspace** — sign in to manage campaigns, review incoming leads, and
+  inspect follow-up status from a dashboard.
+- **Public campaign page** — visitors view an active property campaign and
+  submit their contact details through a validated lead form.
+
+An n8n workflow drafts a follow-up message for each new lead and reports the
+result back to the backend through an internal callback.
 
 ---
 
-## 3. Katalog Environment (tanpa nilai)
+## Main Features
 
-### `server/.env`
+- **Admin authentication** — Supabase Auth with an admin role check
+  (`app_metadata.role`), protected admin routes, and sign out.
+- **Campaign management** — create, edit, and deactivate campaigns with unique
+  slugs; new campaigns are active by default.
+- **Public campaign page** — active campaigns only (inactive or unknown slugs
+  return 404), public fields, lead form, and a privacy notice.
+- **Lead intake** — server-side validation, phone number rules, duplicate
+  prevention per campaign, and persistence in Supabase.
+- **n8n follow-up workflow** — webhook triggered after a lead is stored with a
+  whitelisted payload (no phone or email), draft follow-up generation, and an
+  internal callback with a shared-secret header and idempotent status updates.
+- **Leads management** — list, search by name or phone, filter by campaign and
+  follow-up status, and a lead detail view.
+- **Dashboard** — summary metrics (total leads, active campaigns, processed
+  and pending leads) and recent leads with navigation.
+- **AI caption workspace (under evaluation)** — an admin page and API route
+  exist for drafting and saving captions, but the external AI provider
+  integration is still under evaluation and has not been verified end-to-end.
+- **Security controls** — verified admin JWTs, Zod input validation, phone
+  validation, row level security with revoked anon/authenticated access as
+  defense in depth, timing-safe internal callback verification, and no raw
+  HTML rendering.
+
+---
+
+## Technology Stack
+
+- **Frontend:** React, TypeScript, Vite, Tailwind CSS
+- **Backend:** Node.js, Express (ES modules), Zod
+- **Database & Auth:** Supabase local stack (PostgreSQL + Auth)
+- **Automation:** n8n (local Docker) for follow-up drafts
+- **AI:** provider under evaluation — no provider or model is fixed
+- **Testing:** Vitest and supertest
+
+---
+
+## Architecture Overview
+
+```text
+React SPA (admin + public pages)
+        │  JSON over HTTP (Bearer token on admin routes)
+        ▼
+Express API
+  ├── Auth and authorization (Supabase JWT + admin role)
+  ├── Validation (Zod) and domain services
+  └── Integrations (n8n webhook, internal callback, AI provider)
+        │
+        ├──▶ Supabase local stack (Postgres + Auth)
+        ├──▶ n8n workflow (follow-up draft + callback)
+        └──▶ AI provider (under evaluation)
+```
+
+- The Express API is the primary authorization layer. Row level security is
+  enabled on database tables with anon/authenticated access revoked as an
+  additional layer of defense.
+- The public campaign page is rendered outside the admin layout.
+- After a lead is saved, the backend calls the n8n webhook. n8n drafts a
+  follow-up message and reports back to the internal callback endpoint, which
+  updates the lead status idempotently.
+
+---
+
+## Project Structure
+
+```text
+propFlow/
+├── docs/                    # Product, architecture, API, database, security, and integration docs
+├── n8n/                     # Follow-up workflow template
+├── server/
+│   ├── .env.example         # Backend environment template
+│   ├── src/                 # Express app, middleware, routes, schemas, services
+│   └── test/                # Backend test suite (Vitest + supertest)
+├── src/                     # React SPA (components, pages, lib, styles)
+├── supabase/                # Local Supabase config and SQL migration
+├── .env.example             # Frontend environment template
+├── index.html
+├── package.json
+├── tsconfig.json
+└── vite.config.ts
+```
+
+Further documentation is available in the `docs/` directory (API contract,
+database schema, security notes, integrations, and architecture).
+
+---
+
+## Getting Started
+
+### Prerequisites
+
+- Node.js and npm
+- Docker (for the local Supabase stack and n8n)
+- Supabase CLI — included as a project dev dependency and invoked with
+  `npx supabase`
+
+### 1. Install dependencies
+
+```bash
+npm install
+```
+
+### 2. Start Supabase locally
+
+```bash
+npx supabase start
+npx supabase db push
+npx supabase status
+```
+
+- Supabase API: `http://127.0.0.1:54521`
+- Local Studio: `http://localhost:54523`
+- Database port: `54522`, Inbucket: `54524` (from `supabase/config.toml`)
+- Copy the service role key and anon key from `npx supabase status` output
+  into the environment files below.
+- Create an admin user in Supabase Auth and set `app_metadata.role` to
+  `admin` for that user.
+
+### 3. Configure environment files
+
+Create `server/.env` (never commit this file):
 
 ```env
 SUPABASE_URL=http://127.0.0.1:54521
-SUPABASE_SERVICE_ROLE_KEY=<dari supabase status>
-AI_BASE_URL=https://api.deepseek.com/v1
-AI_MODEL=deepseek-chat
-AI_API_KEY=<deepseek>
+SUPABASE_SERVICE_ROLE_KEY=<from supabase status>
+AI_BASE_URL=<AI provider base URL>
+AI_MODEL=<AI model name>
+AI_API_KEY=<AI provider API key>
 N8N_WEBHOOK_URL=http://localhost:5679/webhook/lead-followup
 N8N_WEBHOOK_TIMEOUT_MS=5000
-N8N_SHARED_SECRET=<generate>
+N8N_SHARED_SECRET=<random shared secret>
 INTERNAL_CALLBACK_URL=http://host.docker.internal:3001/api/internal/followups/result
 PORT=3001
 CORS_ORIGIN=http://localhost:5173
 ```
 
-### root `.env`
+Create the root `.env` (never commit this file):
 
 ```env
 VITE_SUPABASE_URL=http://127.0.0.1:54521
-VITE_SUPABASE_ANON_KEY=<dari supabase status>
+VITE_SUPABASE_ANON_KEY=<from supabase status>
 VITE_API_BASE_URL=http://localhost:3001
 ```
 
----
+Notes:
 
-## 4. Setup Supabase Local Stack (D-26)
+- `VITE_*` variables are exposed to the browser. Never put server secrets in
+  `VITE_*` variables.
+- The AI provider, model, and endpoint are under evaluation; configure the
+  `AI_*` variables for whichever provider you intend to use locally.
+- Both `.env` files are gitignored. `.env.example` files list the variable
+  names without real credentials.
 
-```bash
-supabase init
-supabase start
-supabase db push
-supabase status
-```
+### 4. Set up n8n (for follow-up drafts)
 
-- Studio: `http://localhost:54523`.
-- `SUPABASE_URL` = `http://127.0.0.1:54521`.
-- `SUPABASE_SERVICE_ROLE_KEY` & `VITE_SUPABASE_ANON_KEY` diambil dari `supabase status`.
-- Verifikasi RLS memakai anon/authenticated key (bukan hanya service role).
+1. Run a local n8n instance (for example with Docker) and make it reachable at
+   the webhook URL configured in `N8N_WEBHOOK_URL`.
+2. Import `n8n/workflow-lead-followup.json`.
+3. Create a Header Auth credential for the `X-Internal-Secret` header with the
+   same value as `N8N_SHARED_SECRET`, and bind it to the workflow's callback
+   nodes (the workflow references the credential name `propflow-internal`).
+4. Activate the workflow so the webhook path `/webhook/lead-followup` is live.
 
----
+If n8n is not available, leads are still stored by the backend, but follow-up
+status will remain `pending` until a callback is received.
 
-## 5. Setup n8n Docker (PropFlow)
+### 5. Run the application
 
-> Container & volume khusus PropFlow (`propflow-n8n`), image di-pin `n8nio/n8n:2.50.3`,
-> publish **loopback saja** `127.0.0.1:5679` (port 5678 dipakai project lain).
-> Secret callback tidak ditaruh di env container: disimpan sebagai credential n8n
-> terenkripsi (Header Auth `X-Internal-Secret`) dan diimpor via CLI.
-
-```bash
-docker run -d --name propflow-n8n \
-  -p 127.0.0.1:5679:5678 \
-  -e N8N_SECURE_COOKIE=false \
-  -v propflow-n8n:/home/node/.n8n \
-  n8nio/n8n:2.50.3
-```
-
-Import credential Header Auth dan workflow, lalu aktifkan (nilai secret =
-`N8N_SHARED_SECRET` di `server/.env`, jangan ditampilkan):
+Run the frontend and backend in separate terminals:
 
 ```bash
-# credential sementara (hapus setelah import)
-docker cp <cred-file>.json propflow-n8n:/tmp/propflow-cred.json
-docker exec propflow-n8n n8n import:credentials --input=/tmp/propflow-cred.json --decrypted
-docker exec propflow-n8n rm -f /tmp/propflow-cred.json
+# Terminal 1 — frontend (Vite)
+npm run dev
 
-# workflow
-docker cp n8n/workflow-lead-followup.json propflow-n8n:/tmp/wf.json
-docker exec propflow-n8n n8n import:workflow --input=/tmp/wf.json
-docker exec propflow-n8n n8n update:workflow --id=<workflow-id> --active=true
-docker exec propflow-n8n rm -f /tmp/wf.json
-docker restart propflow-n8n
+# Terminal 2 — backend (Express)
+npm run dev:server
 ```
 
-- Backend `N8N_WEBHOOK_URL=http://localhost:5679/webhook/lead-followup`.
-- Lifecycle khusus PropFlow: `docker stop|start|restart propflow-n8n`, `docker logs propflow-n8n`.
-- Linux membutuhkan `--add-host=host.docker.internal:host-gateway` agar callback mencapai host.
-- Jangan menyentuh container/volume project lain (mis. `roamly-n8n`).
+- Frontend: `http://localhost:5173`
+- Backend API: `http://localhost:3001`
+- Health check: `GET http://localhost:3001/api/health`
+- Admin sign in: `http://localhost:5173/login`
+- Public campaign page: `http://localhost:5173/c/<slug>`
 
 ---
 
-## 6. DeepSeek Key
+## Testing
 
-- Set `AI_API_KEY` di `server/.env` (jangan pernah di `VITE_*`).
-- Model `deepseek-chat`, endpoint OpenAI-compatible.
-
----
-
-## 7. Perintah Dev / Test
+Backend tests use Vitest and supertest:
 
 ```bash
-npm install                 # dependency (E-03 selesai)
-
-# Backend
-npm run dev:server          # Express di :3001 (menjalankan node server/src/index.js)
-
-# Frontend
-npm run dev                 # Vite di :5173
-
-# Test
-npm test                    # Vitest + supertest
+npm test
 ```
 
+The suite includes 52 tests across 11 files covering API routes, authentication
+and authorization, validation, 10 security tests, and an API integration happy
+path. Supabase and external HTTP services are mocked in the tests, so no live
+Supabase, n8n, or AI provider is required to run them.
+
+Other useful checks:
+
+```bash
+npx tsc --noEmit   # Type-check frontend
+npm run build      # Type-check and build frontend assets
+```
+
+Browser verification is done manually. There is no browser automation suite
+in this project.
+
 ---
 
-## 8. Status Proyek
+## Current Status and Limitations
 
-- **Tahap saat ini:** implementasi file lokal selesai (C-01…C-20 + U-01…U-05); operasi terpisah **E-01, E-02, E-03, E-04, E-06 selesai**.
-- **Source, config, migration SQL, workflow n8n, dan test** telah dibuat di `src/`, `server/`, `supabase/`, `n8n/`.
-- **E-04 (n8n) Selesai / PASS** — container `propflow-n8n` (loopback `127.0.0.1:5679`, volume `propflow-n8n`), workflow follow-up active (ID workflow tidak dipublikasikan), webhook `POST /lead-followup`, credential Header Auth `propflow-internal`; happy path A1–A7 PASS; payload tepat 8 field (D-25) dengan `lead_name`/`lead_message` benar, tanpa phone/email; callback → `processed` + `follow_up_message` tersimpan; regression test **52/52 PASS**.
-- **E-05 (DeepSeek nyata: generate, edit, save) belum selesai** — gate terpisah. Catatan: percobaan Generate saat IZIN-S1 (di luar scope read-only) menampilkan `AI caption generation failed`; dicatat sebagai hasil pengujian integrasi AI yang belum berhasil (bagian E-05), bukan kegagalan S1-6.
-- **PF-027 (verifikasi manual browser) — Progres** (owner-confirmed): PASS A–E (Leads list, Search, Filter campaign & status, Lead detail, Dashboard); create campaign via UI (D-1) & deactivate via ConfirmDialog; public endpoint active 200 / inactive & unknown 404; submit valid B1/B2 via endpoint (payload D-25 8 field). **IZIN-S1: S1-1 s.d. S1-8 PASS** (owner-confirmed): protected routes, wrong credentials, public campaign active/inactive/unknown, validasi phone invalid tanpa lead submission, admin login, AI Caption UI validation (Generate disabled sebelum campaign dipilih; Generate enabled setelah campaign dipilih), DevTools secret exposure check, sign out + protected routes setelah logout. **PF-027 tetap Progres karena masih terdapat skenario verifikasi manual yang belum selesai. E-05 (DeepSeek nyata) merupakan gate terpisah dan belum selesai.** Sisa skenario manual: visual success state halaman publik; visual XSS; loading/empty/error states (klasifikasi prioritas tetap: ditunda post-MVP). Detail: tracker §7.2. Cleanup fixture lead selesai (IZIN-3C: 2 lead dihapus, total leads **0**; campaigns tetap 2: active/inactive).
-- **Production infrastructure: NOT DECIDED (D-27)** — belum ada deployment/production-ready.
-- Tracker item (status + bukti): `docs/project-tracking/TRACKER_ITEM.md`.
-
----
-
-## 9. Riwayat Change Set Implementasi (Sudah Dieksekusi)
-
-> Change set historis: **C-01…C-20 + U-01…U-05 telah dieksekusi** (lihat §8); operasi tersisa: **E-05 (DeepSeek nyata)** — gate terpisah.
-
-### Dependency (PF-003)
-
-react · react-dom · react-router-dom · vite · @vitejs/plugin-react · typescript · express · cors · dotenv · @supabase/supabase-js · zod · vitest · supertest · tailwindcss · @tailwindcss/vite
-
-Tanpa browser automation, tanpa SDK AI, tanpa jsonwebtoken.
-
-### Operasi terpisah (izin sendiri-sendiri)
-
-| ID | Operasi |
-| --- | --- |
-| E-01 | Migration lokal (`supabase start` / `db push`) |
-| E-02 | Setup Auth lokal (Studio localhost:54523, `app_metadata.role`, signup off) |
-| E-03 | `npm install` |
-| E-04 | Docker n8n (pull/run/import + credential Header Auth terenkripsi `propflow-internal`, header `X-Internal-Secret`) |
-| E-05 | DeepSeek nyata |
-| E-06 | Git init lokal |
-
-> Status (update): E-01, E-02, E-03, E-04, E-06 **selesai**; E-05 (DeepSeek nyata: generate, edit, save) belum selesai — gate terpisah. Detail bukti: `docs/project-tracking/TRACKER_ITEM.md` §7/§7.1.
-
-### Change set (ringkas)
-
-- **C-01…C-20** (source, config, migration, workflow, test)
-- **U-01…U-05** (UPDATE app.js/App.tsx/README/tracker/package.json)
+- **Local MVP:** the application runs locally with the Supabase local stack.
+  Production infrastructure, hosting, and deployment are not decided or
+  configured.
+- **AI integration under evaluation:** the AI caption UI and API route exist,
+  but the external provider integration has not been verified end-to-end. No
+  specific AI provider or model is fixed in this project.
+- **Follow-up drafts only:** the n8n workflow produces draft follow-up
+  messages; it does not send messages through any channel.
+- **No retry queue:** if the n8n callback never arrives, a lead remains
+  `pending`. There is no background retry worker.
+- **Manual browser verification:** frontend behavior is verified manually. A
+  few manual checks are still pending, including the public form success state,
+  visual XSS verification, and loading/empty/error state polish.
+- **Not implemented:** rate limiting on public endpoints, form honeypot,
+  pagination, advanced security logging, real message delivery, social
+  publishing, scheduling, multi-tenant support, analytics, payments/booking,
+  and photo galleries.
